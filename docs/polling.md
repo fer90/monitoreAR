@@ -37,7 +37,7 @@ NetCDF is reused from `data/m1/`, `data/m2/`, `data/m3/fire/`, or `data/m4/cache
 
 ## The Flight 11 hour
 
-The replay lists all of hour 23 on day 286 of 2025, not only the 18-minute window Milestone 3 plotted. The database holds 120 band-7 files:
+The replay lists all of hour 23 on day 286 of 2025, not only the 18-minute window Milestone 3 plotted. Starbase Pad 1 has 120 rows for that hour:
 
 | Rows | What they are |
 | --- | --- |
@@ -46,7 +46,7 @@ The replay lists all of hour 23 on day 286 of 2025, not only the 18-minute windo
 | 50 | covering, `below`, score under 20 K |
 | 2 | `emit` |
 
-The emitted scan starts are 2025-10-13 23:23:54.9 (39.29 K, 339.43 K, 1.24 km) and 23:24:54.9 (45.37 K, 345.55 K, 10.09 km). The script stops if those two rows are anything else. The confirming run listed the same 120 keys, found all of them already stored, and inserted nothing. Same-sector steps in that hour stayed inside 90 s, so the hour has no `file_missing` row.
+The emitted scan starts are 2025-10-13 23:23:54.9 (39.29 K, 339.43 K, 1.24 km) and 23:24:54.9 (45.37 K, 345.55 K, 10.09 km). The script stops if those two rows are anything else. LC-39A has 120 `sector_not_covering` rows for the same files and no candidate. Same-sector steps in that hour stayed inside 90 s, so the hour has no `file_missing` row.
 
 ## The Roman hour
 
