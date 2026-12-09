@@ -132,7 +132,9 @@ Codes 10–15 are stored and do not hold the scan back. The FDCM file for 23:24:
 
 ### Fixed watch list
 
-**v0.1.** Sites live in a small table, not in a user drawing on the map. Each entry has a name, a latitude, a longitude, and a short note on why GOES-East can see it. The first entry is Starbase Pad 1, because Milestone 1 geolocated it and saw a real pulse there. Adding the Cape or Kourou means repeating the case-study check, including the local pixel size and the satellite zenith angle, before the site is armed.
+**v0.1.** Sites live in a small table, not in a user drawing on the map. Each entry has a name, a latitude, a longitude, and a short note on why GOES-East can see it. The first entry is Starbase Pad 1, because Milestone 1 geolocated it and saw a real pulse there. Adding another site means repeating the case-study check, including the local pixel size and the satellite zenith angle, before the site is armed.
+
+LC-39A was checked and is not armed. The launch is NROL-97, a Falcon Heavy, with a quoted liftoff of 03:54 UTC on 2 October 2026. The pad is Launch Library 2 pad 87, 28.6082°N, 80.6043°W. From 03:35 to 04:12 UTC the bucket listed 74 mesoscale band-7 files, and none contained the pad. The sector closest to that clock was aimed near 37.7°N, 92.2°W (1479 km from the pad) and near 31.3°N, 98.8°W (1773 km). A mid-hour file of each sector from 00:00 through 06:00 UTC missed at those same centres. CONUS and full-disk files were not scored. The 20 K cut was not refit. SLC-40 is not a second watch point, because it sits inside the 20 km window. Pixel size and satellite zenith at the Cape still have to come from a file that contains the pad. The run is `scripts/cape_lc39a.py`. The table is [`outputs/cape_lc39a.txt`](outputs/cape_lc39a.txt). Kourou has not been checked.
 
 Coordinates are the pad. The stored detection coordinate is the hot pixel, which can leave the pad within one scan.
 

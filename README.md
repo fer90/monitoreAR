@@ -10,7 +10,7 @@ The software is free to use. There is no paid tier.
 
 ## What v0.1 will do
 
-- Watch a short list of pads that GOES-East sees well. The first one is Starbase Pad 1. Atlantic and South American sites, such as the Cape and Kourou, can be added later. Global coverage is out of scope.
+- Watch a short list of pads that GOES-East sees well. The first one is Starbase Pad 1. Atlantic and South American sites, such as the Cape and Kourou, can be added after a mesoscale sector contains the pad. The NROL-97 hour did not contain LC-39A, so that pad is not armed. Global coverage is out of scope.
 - Look for the short, bright thermal pulse of a large launch in ABI band 7.
 - Score each watch area with a documented brightness and temporal-anomaly rule, and keep the threshold conservative.
 - Store each candidate with its time, pixel location, score, raw values, and the source file.
@@ -92,6 +92,14 @@ Milestone 5 reads that database and rewrites:
 - `outputs/m5_api.txt`
 - `outputs/crops/*.png` for each candidate that does not already have one
 
+The LC-39A case study does not join the armed watch list:
+
+```bash
+.venv/bin/python scripts/cape_lc39a.py
+```
+
+It writes `outputs/cape_lc39a.txt` and caches about 28 MB of NetCDF under `data/cape/`. For NROL-97 neither mesoscale sector contained the pad, so the poller and the map still watch only Starbase Pad 1.
+
 The run needs a network path to Amazon S3. Milestone 1 downloads the 36 mesoscale band-7 files for 23:18–23:36 UTC, about 11 MB. Milestone 2 adds the quiet-evening mesoscale window and three hours of CONUS band 7, about 139 MB, under `data/m2/`. Milestone 4 adds the rest of Flight 11 hour 23 and the live mesoscale files it opened, about 87 MB under `data/m4/cache/`, plus the SQLite file (about 188 KB). All of `data/` stays gitignored.
 
 ## Data
@@ -105,7 +113,7 @@ Band 7 Level 1b files store radiance in mW m⁻² sr⁻¹ (cm⁻¹)⁻¹. Bright
 ```
 monitorear/                       package: geolocation, calibration, score, store, poll, API
 monitorear/map.html               the page the API serves
-scripts/                          wrappers for the five milestone commands
+scripts/                          wrappers for the milestone commands and the LC-39A case study
 notebooks/                        Milestone 1–3 narrative and the offline self-tests
 docs/                             equations and the walkthroughs
 outputs/                          figures, reports, crops, and the candidate log

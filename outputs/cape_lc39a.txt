@@ -1,0 +1,22 @@
+LC-39A case study — NROL-97 Falcon Heavy, GOES-19 ABI band 7
+
+Liftoff reference: 2026-10-02T03:54:00+00:00  (quoted; not an input to the score)
+Pad: 28.6082 N, 80.6043 W  (Launch Library 2 pad 87, rounded to 0.0001°)
+Window: 2026-10-02 03:35:00.0 to 2026-10-02 04:12:00.0
+Threshold: 20 K, the Flight 11 constant. This run does not refit it.
+Listed 74 mesoscale band-7 files. 0 contain the pad. 74 do not.
+
+Neither mesoscale sector contained LC-39A in this window.
+That is a coverage gap. CONUS and full-disk files were not scored.
+The site is not armed. Pixel size and satellite zenith still have to come from a file that contains the pad.
+
+Where the sectors were aimed, from the file closest to the quoted liftoff
+  sector M1: 37 files, centre near 37.7 N, 92.2 W, 1479 km from LC-39A
+    OR_ABI-L1b-RadM1-M6C07_G19_s20262750354252_e20262750354320_c20262750354351.nc
+  sector M2: 37 files, centre near 31.3 N, 98.8 W, 1773 km from LC-39A
+    OR_ABI-L1b-RadM2-M6C07_G19_s20262750353552_e20262750354021_c20262750354057.nc
+
+A mid-hour file of each sector from 00:00 through 06:00 UTC also missed the pad.
+  sector M1: 37.7 N, 92.2 W, 1479 km from LC-39A, on all 7 sampled hours
+  sector M2: 31.3 N, 98.8 W, 1773 km from LC-39A, on all 7 sampled hours
+The launch minute was not a near miss at the edge of a Florida sector.
