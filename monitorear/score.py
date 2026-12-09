@@ -47,13 +47,25 @@ FIRE_INSTANT = set(range(10, 16))
 FIRE_TEMPORAL = set(range(30, 36))
 FIRE_CODES = FIRE_INSTANT | FIRE_TEMPORAL
 
+# Launch Library 2 pad 87, rounded to 0.0001° like Pad 1.
+# The Roman hour measured the pixel: 2.07 km east–west, 2.47 km north–south.
+CAPE_LAT = 28.6082
+CAPE_LON = -80.6043
+
 WATCH = (
     {
         "name": "starbase-pad-1",
         "lat": PAD_LAT,
         "lon": PAD_LON,
         "armed": True,
-        "note": "Starbase Pad 1. Only site armed in this milestone.",
+        "note": "Starbase Pad 1.",
+    },
+    {
+        "name": "lc-39a",
+        "lat": CAPE_LAT,
+        "lon": CAPE_LON,
+        "armed": True,
+        "note": "Kennedy LC-39A. SLC-40 is not a watch point.",
     },
 )
 

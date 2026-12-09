@@ -22,7 +22,7 @@ LAG_NOTE_S = 5 * 60
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scans (
-    source_key TEXT PRIMARY KEY,
+    source_key TEXT NOT NULL,
     watch TEXT NOT NULL,
     covered INTEGER NOT NULL,
     gap_reason TEXT,
@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS scans (
     fire_nearest_mask INTEGER,
     fire_nearest_meaning TEXT,
     fire_hits_within_20km TEXT,
-    stored_at TEXT NOT NULL
+    stored_at TEXT NOT NULL,
+    PRIMARY KEY (source_key, watch)
 );
 CREATE TABLE IF NOT EXISTS gaps (
     id INTEGER PRIMARY KEY,
@@ -93,7 +94,66 @@ def connect(path):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    migrate_scan_key(conn)
     return conn
+
+
+def migrate_scan_key(conn):
+    """Let one NetCDF hold a row for each watch. Existing rows keep their meaning."""
+    rows = conn.execute("PRAGMA table_info(scans)").fetchall()
+    if not rows:
+        return
+    pk = [row["name"] for row in sorted(rows, key=lambda row: row["pk"]) if row["pk"]]
+    if pk == ["source_key", "watch"]:
+        return
+    if pk != ["source_key"]:
+        raise SystemExit(f"scans primary key is {pk}, expected source_key")
+    conn.executescript(
+        """
+        CREATE TABLE scans_v2 (
+            source_key TEXT NOT NULL,
+            watch TEXT NOT NULL,
+            covered INTEGER NOT NULL,
+            gap_reason TEXT,
+            scan_start TEXT NOT NULL,
+            scan_end TEXT NOT NULL,
+            sector TEXT NOT NULL,
+            pixel_lat REAL,
+            pixel_lon REAL,
+            distance_km REAL,
+            score_k REAL,
+            baseline_k REAL,
+            baseline_n INTEGER,
+            baseline_samples_k TEXT,
+            near_bt_k REAL,
+            near_dqf INTEGER,
+            max_bt_k REAL,
+            p98_bt_k REAL,
+            ring_bt_k REAL,
+            solar_zenith_deg REAL,
+            dqf_counts TEXT,
+            hot_pixel_dqf INTEGER,
+            n_conditional_dqf INTEGER,
+            n_neighbour_pixels INTEGER,
+            saturated INTEGER,
+            bt_ceiling_k REAL,
+            consecutive INTEGER,
+            status TEXT NOT NULL,
+            hold_reasons TEXT,
+            fire_file TEXT,
+            fire_nearest_mask INTEGER,
+            fire_nearest_meaning TEXT,
+            fire_hits_within_20km TEXT,
+            stored_at TEXT NOT NULL,
+            PRIMARY KEY (source_key, watch)
+        );
+        INSERT INTO scans_v2 SELECT * FROM scans;
+        DROP TABLE scans;
+        ALTER TABLE scans_v2 RENAME TO scans;
+        CREATE INDEX IF NOT EXISTS scans_watch_start ON scans (watch, scan_start);
+        """
+    )
+    conn.commit()
 
 
 def self_test_store():
@@ -148,6 +208,42 @@ def self_test_store():
     )
     if conn.execute("SELECT max_bt_k FROM scans WHERE source_key='pre-0'").fetchone()["max_bt_k"] != 300.14:
         raise SystemExit("a stored key was scored twice")
+    cape = next(item["name"] for item in m3.WATCH if item["name"] == "lc-39a")
+    shared_start = datetime(2025, 10, 13, 23, 22, 30, tzinfo=timezone.utc)
+    insert_measured(
+        conn,
+        source_key="shared",
+        scan_start=shared_start,
+        scan_end=shared_start,
+        sector="M2",
+        max_bt=310.0,
+        score=9.0,
+        status="below",
+        consecutive=0,
+        watch=watch,
+    )
+    insert_measured(
+        conn,
+        source_key="shared",
+        scan_start=shared_start,
+        scan_end=shared_start,
+        sector="M1",
+        max_bt=280.0,
+        score=1.0,
+        status="below",
+        consecutive=0,
+        watch=cape,
+    )
+    pad_samples = previous_samples(
+        conn, watch, datetime(2025, 10, 13, 23, 23, tzinfo=timezone.utc)
+    )
+    cape_samples = previous_samples(
+        conn, cape, datetime(2025, 10, 13, 23, 23, tzinfo=timezone.utc)
+    )
+    if 280.0 in pad_samples or pad_samples[-1] != 310.0:
+        raise SystemExit(f"Cape brightness entered the Pad 1 baseline: {pad_samples}")
+    if cape_samples != [280.0]:
+        raise SystemExit(f"Cape baseline is not its own row: {cape_samples}")
     holes = find_holes(
         [
             datetime(2025, 10, 13, 23, 18, tzinfo=timezone.utc),
@@ -165,6 +261,34 @@ def self_test_store():
     ):
         raise SystemExit("a 60 s step was called a missing file")
     conn.close()
+    legacy = sqlite3.connect(":memory:")
+    legacy.row_factory = sqlite3.Row
+    legacy.executescript(SCHEMA.replace("PRIMARY KEY (source_key, watch)", "PRIMARY KEY (source_key)", 1))
+    legacy.execute(
+        """
+        INSERT INTO scans (
+            source_key, watch, covered, scan_start, scan_end, sector, status, stored_at, score_k
+        ) VALUES ('legacy', 'starbase-pad-1', 1, '2025-10-13 23:24:54.9',
+                  '2025-10-13 23:25:01.7', 'M2', 'emit', 'test', 45.37)
+        """
+    )
+    migrate_scan_key(legacy)
+    pk = [row["name"] for row in legacy.execute("PRAGMA table_info(scans)") if row["pk"]]
+    kept = legacy.execute("SELECT score_k FROM scans WHERE source_key='legacy'").fetchone()
+    if pk != ["source_key", "watch"] or kept is None or abs(kept["score_k"] - 45.37) > 1e-9:
+        raise SystemExit(f"scan key migration failed: pk={pk} score={kept}")
+    legacy.execute(
+        """
+        INSERT INTO scans (
+            source_key, watch, covered, scan_start, scan_end, sector, status, stored_at
+        ) VALUES ('legacy', 'lc-39a', 0, '2025-10-13 23:24:54.9',
+                  '2025-10-13 23:25:01.7', 'M2', 'gap', 'test')
+        """
+    )
+    if legacy.execute("SELECT COUNT(*) FROM scans WHERE source_key='legacy'").fetchone()[0] != 2:
+        raise SystemExit("one NetCDF could not store a second watch")
+    migrate_scan_key(legacy)
+    legacy.close()
     print("store self-test: idempotent keys, fresh baseline, one missing-file hole")
 
 def find_holes(starts):
@@ -190,8 +314,11 @@ def parse_stamp(text):
 def now_stamp():
     return fmt_stamp(datetime.now(timezone.utc))
 
-def seen_keys(conn):
-    return {row["source_key"] for row in conn.execute("SELECT source_key FROM scans")}
+def seen_pairs(conn):
+    return {
+        (row["source_key"], row["watch"])
+        for row in conn.execute("SELECT source_key, watch FROM scans")
+    }
 
 
 def previous_samples(conn, watch, start):
@@ -301,7 +428,7 @@ def insert_measured(
     return cur.rowcount == 1
 
 
-def insert_outside(conn, source_key, meta, reason):
+def insert_outside(conn, source_key, meta, reason, watch=None):
     cur = conn.execute(
         """
         INSERT OR IGNORE INTO scans (
@@ -311,7 +438,7 @@ def insert_outside(conn, source_key, meta, reason):
         """,
         (
             source_key,
-            WATCH["name"],
+            watch or WATCH["name"],
             reason,
             fmt_stamp(meta["start"]),
             fmt_stamp(meta["end"]),
@@ -323,7 +450,7 @@ def insert_outside(conn, source_key, meta, reason):
     return cur.rowcount == 1
 
 
-def note_hole(conn, sector, start, end):
+def note_hole(conn, sector, start, end, watch=None):
     conn.execute(
         """
         INSERT OR IGNORE INTO gaps (
@@ -331,7 +458,7 @@ def note_hole(conn, sector, start, end):
         ) VALUES (?, 'file_missing', ?, ?, ?, ?, ?)
         """,
         (
-            WATCH["name"],
+            watch or WATCH["name"],
             sector,
             fmt_stamp(start),
             fmt_stamp(end),
@@ -341,7 +468,7 @@ def note_hole(conn, sector, start, end):
     )
 
 
-def resolve_holes(conn, sector, start, source_key):
+def resolve_holes(conn, sector, start, source_key, watch=None):
     stamp = fmt_stamp(start)
     conn.execute(
         """
@@ -350,18 +477,19 @@ def resolve_holes(conn, sector, start, source_key):
         WHERE watch = ? AND reason = 'file_missing' AND sector = ?
           AND resolved_by_key IS NULL AND gap_start < ? AND gap_end > ?
         """,
-        (source_key, WATCH["name"], sector, stamp, stamp),
+        (source_key, watch or WATCH["name"], sector, stamp, stamp),
     )
 
 
-def note_lag(conn, newest_start, lag_s):
+def note_lag(conn, newest_start, lag_s, watch=None):
+    watch = watch or WATCH["name"]
     if newest_start is None or lag_s <= LAG_NOTE_S:
         conn.execute(
             """
             UPDATE gaps SET resolved_by_key = 'lag_closed', gap_end = ?
             WHERE watch = ? AND reason = 'bucket_lag' AND resolved_by_key IS NULL
             """,
-            (now_stamp(), WATCH["name"]),
+            (now_stamp(), watch),
         )
         return
     conn.execute(
@@ -375,7 +503,7 @@ def note_lag(conn, newest_start, lag_s):
             resolved_by_key = NULL
         """,
         (
-            WATCH["name"],
+            watch,
             "",
             fmt_stamp(newest_start),
             now_stamp(),

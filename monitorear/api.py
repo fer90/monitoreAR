@@ -139,17 +139,46 @@ def self_test_api():
     print("api self-test: crop name, since")
 
 
-def write_crop(nc_path, source_key, score_k, status):
+def crop_window(watch_name):
+    """Crop box for one watch. The Cape box is the Flight 11 box shifted onto LC-39A."""
+    if watch_name == "lc-39a":
+        # Same south/north/west/east offsets as the Starbase window, so the
+        # Atlantic downrange side stays the wide side. Colour scale stays 283.43–350 K.
+        return {
+            "lat": 28.6082,
+            "lon": -80.6043,
+            "crop_lat": (27.96, 29.46),
+            "crop_lon": (-81.30, -79.15),
+            "label": "LC-39A",
+        }
+    return {
+        "lat": m1.PAD_LAT,
+        "lon": m1.PAD_LON,
+        "crop_lat": m1.CROP_LAT,
+        "crop_lon": m1.CROP_LON,
+        "label": "Pad 1",
+    }
+
+
+def write_crop(nc_path, source_key, score_k, status, watch_name="starbase-pad-1"):
     """One geolocated band-7 crop. Skip the write when the PNG is already there."""
     CROP_DIR.mkdir(parents=True, exist_ok=True)
     dest = CROP_DIR / crop_png_name(source_key)
     if dest.exists() and dest.stat().st_size > 0:
         return dest
+    window = crop_window(watch_name)
     meta = m1.parse_abi_name(Path(nc_path).name)
-    frame = m1.load_frame(Path(nc_path), meta)
+    frame = m1.load_frame(
+        Path(nc_path),
+        meta,
+        pad_lat=window["lat"],
+        pad_lon=window["lon"],
+        crop_lat=window["crop_lat"],
+        crop_lon=window["crop_lon"],
+    )
     crop = frame["crop"]
     if crop is None:
-        raise SystemExit(f"{Path(nc_path).name} has no Starbase crop")
+        raise SystemExit(f"{Path(nc_path).name} has no {window['label']} crop")
     fig, ax = plt.subplots(figsize=(6.6, 5.8))
     mesh = ax.pcolormesh(
         crop["lon_edges"],
@@ -162,14 +191,14 @@ def write_crop(nc_path, source_key, score_k, status):
         rasterized=True,
     )
     ax.plot(
-        m1.PAD_LON,
-        m1.PAD_LAT,
+        window["lon"],
+        window["lat"],
         marker="o",
         ms=8,
         mfc="none",
         mec="cyan",
         mew=1.5,
-        label="Pad 1",
+        label=window["label"],
         zorder=4,
     )
     # Same mark as the Milestone 1 figure: only a hot pixel that is not
@@ -195,9 +224,9 @@ def write_crop(nc_path, source_key, score_k, status):
         f"score {float(score_k):.2f} K  {status}",
         fontsize=9,
     )
-    ax.set_xlim(m1.CROP_LON)
-    ax.set_ylim(m1.CROP_LAT)
-    ax.set_aspect(1 / math.cos(math.radians(m1.PAD_LAT)))
+    ax.set_xlim(window["crop_lon"])
+    ax.set_ylim(window["crop_lat"])
+    ax.set_aspect(1 / math.cos(math.radians(window["lat"])))
     ax.set_xlabel("Longitude")
     ax.set_ylabel("Latitude")
     ax.grid(True, color="white", alpha=0.25, linewidth=0.4)
@@ -259,7 +288,7 @@ def candidate_rows(conn, since):
     return [public_row(row) for row in rows]
 
 
-def coverage_body(conn):
+def _latest_scan(conn, watch_name):
     latest = conn.execute(
         """
         SELECT scan_start, scan_end, sector, covered, gap_reason, status, score_k
@@ -268,8 +297,22 @@ def coverage_body(conn):
         ORDER BY scan_start DESC
         LIMIT 1
         """,
-        (m4.WATCH["name"],),
+        (watch_name,),
     ).fetchone()
+    if latest is None:
+        return None
+    return {
+        "scan_start": latest["scan_start"],
+        "scan_end": latest["scan_end"],
+        "sector": latest["sector"],
+        "covered": bool(latest["covered"]),
+        "gap_reason": latest["gap_reason"],
+        "status": latest["status"],
+        "score_k": None if latest["score_k"] is None else round(float(latest["score_k"]), 2),
+    }
+
+
+def _open_gaps(conn, watch_name):
     gaps = conn.execute(
         """
         SELECT reason, sector, gap_start, gap_end, detail
@@ -277,24 +320,35 @@ def coverage_body(conn):
         WHERE watch = ? AND resolved_by_key IS NULL
         ORDER BY gap_start
         """,
-        (m4.WATCH["name"],),
+        (watch_name,),
     ).fetchall()
-    latest_body = None
-    if latest is not None:
-        latest_body = {
-            "scan_start": latest["scan_start"],
-            "scan_end": latest["scan_end"],
-            "sector": latest["sector"],
-            "covered": bool(latest["covered"]),
-            "gap_reason": latest["gap_reason"],
-            "status": latest["status"],
-            "score_k": None if latest["score_k"] is None else round(float(latest["score_k"]), 2),
-        }
+    return [dict(row) for row in gaps]
+
+
+def coverage_body(conn):
+    watches = []
+    for watch in m4.m3.WATCH:
+        if not watch["armed"]:
+            continue
+        window = crop_window(watch["name"])
+        watches.append(
+            {
+                "name": watch["name"],
+                "lat": watch["lat"],
+                "lon": watch["lon"],
+                "label": window["label"],
+                "note": watch["note"],
+                "latest_scan": _latest_scan(conn, watch["name"]),
+                "open_gaps": _open_gaps(conn, watch["name"]),
+            }
+        )
+    first = watches[0]
     return {
-        "watch": m4.WATCH["name"],
-        "pad": {"lat": m1.PAD_LAT, "lon": m1.PAD_LON},
-        "latest_scan": latest_body,
-        "open_gaps": [dict(row) for row in gaps],
+        "watches": watches,
+        "watch": first["name"],
+        "pad": {"lat": first["lat"], "lon": first["lon"]},
+        "latest_scan": first["latest_scan"],
+        "open_gaps": first["open_gaps"],
     }
 
 
@@ -302,7 +356,7 @@ def ensure_crops(conn):
     """Write a PNG for every candidate that does not have one yet."""
     rows = conn.execute(
         """
-        SELECT source_key, score_k, status FROM scans
+        SELECT source_key, score_k, status, watch FROM scans
         WHERE status IN ('emit', 'held_back')
         ORDER BY scan_start
         """
@@ -315,7 +369,7 @@ def ensure_crops(conn):
             if fs is None:
                 fs = s3fs.S3FileSystem(anon=True, client_kwargs={"region_name": "us-east-1"})
             path = m4.locate(fs, row["source_key"])
-            dest = write_crop(path, row["source_key"], row["score_k"], row["status"])
+            dest = write_crop(path, row["source_key"], row["score_k"], row["status"], row["watch"])
         written.append(dest)
     return written
 
@@ -338,7 +392,7 @@ def accept_flight11(rows):
 
 def write_report(rows, coverage):
     lines = [
-        "Milestone 5 — API and map, Starbase Pad 1, GOES-19 ABI band 7",
+        "Milestone 5 — API and map, Starbase Pad 1 and LC-39A, GOES-19 ABI band 7",
         "",
         "What this serves",
         "  GET /detections?since=YYYY-MM-DD HH:MM:SS",
@@ -358,20 +412,21 @@ def write_report(rows, coverage):
     for row in sorted(rows, key=lambda item: item["scan_start"]):
         path = CROP_DIR / crop_png_name(row["source_key"])
         lines.append(
-            f"  {row['scan_start']}  {row['status']}  score {row['score_k']:.2f} K"
+            f"  {row['scan_start']}  {row['watch']}  {row['status']}  score {row['score_k']:.2f} K"
             f"  max {row['max_bt_k']:.2f} K  {row['distance_km']:.2f} km"
         )
         lines.append(f"    {path.relative_to(ROOT)}  {path.stat().st_size} bytes")
-    latest = coverage["latest_scan"]
     lines.append("")
-    if latest is None:
-        lines.append("Latest stored scan: none")
-    else:
-        lines.append(
-            f"Latest stored scan: {latest['scan_start']}  {latest['sector']}"
-            f"  {latest['gap_reason'] or latest['status']}"
-        )
-    lines.append(f"Open gap rows: {len(coverage['open_gaps'])}")
+    for watch in coverage.get("watches") or []:
+        latest = watch["latest_scan"]
+        if latest is None:
+            lines.append(f"Latest stored scan for {watch['name']}: none")
+        else:
+            lines.append(
+                f"Latest stored scan for {watch['name']}: {latest['scan_start']}  {latest['sector']}"
+                f"  {latest['gap_reason'] or latest['status']}"
+            )
+        lines.append(f"Open gap rows for {watch['name']}: {len(watch['open_gaps'])}")
     lines.extend(
         [
             "",
@@ -399,7 +454,8 @@ def detections(since: str | None = None):
     finally:
         conn.close()
     return {
-        "watch": m4.WATCH["name"],
+        "watch": m4.STARBASE["name"],
+        "watches": [watch["name"] for watch in m4.ARMED],
         "threshold_k": m4.m3.THRESHOLD_K,
         "neighbour_km": m4.m3.NEIGHBOUR_KM,
         "since": normalize_since(since),

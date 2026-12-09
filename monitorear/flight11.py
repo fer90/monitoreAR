@@ -108,8 +108,19 @@ def _center_residual_m(ds, consts):
     )
 
 
-def load_frame(path, meta):
-    """Open one L1b file and reduce it to the Starbase crop."""
+def load_frame(path, meta, pad_lat=None, pad_lon=None, crop_lat=None, crop_lon=None):
+    """Open one L1b file and reduce it to a crop around one pad.
+
+    The defaults are the Starbase Flight 11 window.
+    """
+    if pad_lat is None:
+        pad_lat = PAD_LAT
+    if pad_lon is None:
+        pad_lon = PAD_LON
+    if crop_lat is None:
+        crop_lat = CROP_LAT
+    if crop_lon is None:
+        crop_lon = CROP_LON
     ds = xr.open_dataset(path)
     try:
         consts = projection_constants(ds)
@@ -132,7 +143,7 @@ def load_frame(path, meta):
             raise SystemExit(f"{path.name}: x units are {ds['x'].attrs.get('units')!r}, expected rad")
 
         x_pad, y_pad = latlon_to_scan_angles(
-            PAD_LAT, PAD_LON, consts["r_eq"], consts["r_pol"], consts["h_persp"], consts["lon0"]
+            pad_lat, pad_lon, consts["r_eq"], consts["r_pol"], consts["h_persp"], consts["lon0"]
         )
         contains = (x.min() <= x_pad <= x.max()) and (y.min() <= y_pad <= y.max())
 
@@ -225,10 +236,10 @@ def load_frame(path, meta):
             xx, yy, consts["r_eq"], consts["r_pol"], consts["h_persp"], consts["lon0"]
         )
         in_window = (
-            (lat >= CROP_LAT[0])
-            & (lat <= CROP_LAT[1])
-            & (lon >= CROP_LON[0])
-            & (lon <= CROP_LON[1])
+            (lat >= crop_lat[0])
+            & (lat <= crop_lat[1])
+            & (lon >= crop_lon[0])
+            & (lon <= crop_lon[1])
         )
         rows = np.where(in_window.any(axis=1))[0]
         cols = np.where(in_window.any(axis=0))[0]
@@ -261,7 +272,7 @@ def load_frame(path, meta):
         crop_lat = lat[r0:r1, c0:c1]
         crop_lon = lon[r0:r1, c0:c1]
         crop_dqf = dqf[r0:r1, c0:c1]
-        dist = haversine_km(crop_lat, crop_lon, PAD_LAT, PAD_LON)
+        dist = haversine_km(crop_lat, crop_lon, pad_lat, pad_lon)
         near = dist <= 20.0
         finite_near = near & np.isfinite(crop_bt)
         if finite_near.any():
@@ -296,7 +307,7 @@ def load_frame(path, meta):
             "p98_bt": float(np.nanpercentile(crop_bt, 98)),
             "pad_pixel_lat": pad_lat_px,
             "pad_pixel_lon": pad_lon_px,
-            "pad_offset_km": float(haversine_km(PAD_LAT, PAD_LON, pad_lat_px, pad_lon_px)),
+            "pad_offset_km": float(haversine_km(pad_lat, pad_lon, pad_lat_px, pad_lon_px)),
             "pad_pixel_bt": float(bt[iy, ix]),
             "pixel_dx_km": pix_dx,
             "pixel_dy_km": pix_dy,

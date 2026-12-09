@@ -51,7 +51,7 @@ WATCH = {
     "lat": PAD_LAT,
     "lon": PAD_LON,
     "armed": False,
-    "note": "Kennedy LC-39A. Case study only. Not armed until a mesoscale file contains the pad.",
+    "note": "Kennedy LC-39A. This runner does not poll. The live watch is score.WATCH.",
 }
 
 # Space Coast Daily reported liftoff at 11:54 p.m. EDT on 1 Oct 2026,
@@ -280,7 +280,7 @@ def write_report(rows, missed, listed_n, geometry, aims, night, case=None):
     if geometry is None:
         add("Neither mesoscale sector contained LC-39A in this window.")
         add("That is a coverage gap. CONUS and full-disk files were not scored.")
-        add("The site is not armed. Pixel size and satellite zenith still have to come from a file that contains the pad.")
+        add("This script does not change the poller. Pixel size and satellite zenith still have to come from a file that contains the pad.")
         if case.get("record_sun"):
             sun = float(solar_zenith_deg(PAD_LAT, PAD_LON, liftoff))
             add(

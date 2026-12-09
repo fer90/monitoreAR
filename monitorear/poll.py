@@ -2,16 +2,16 @@
 """Milestone 4: poll the latest mesoscale band-7 files and store the score.
 
 The score is the Milestone 3 rule, unchanged. One process lists the current
-and previous hour of ABI-L1b-RadM on noaa-goes19, scores a file only when
-Pad 1 lies inside its scan-angle grid, and writes SQLite rows. A sector that
-misses the pad, a missing key, and a late file are stored as gaps. The same
-object key is never scored twice. Brightness temperature is not interpolated.
-A new candidate also writes its map crop under outputs/crops/.
+and previous hour of ABI-L1b-RadM on noaa-goes19. Each armed watch is scored
+when its pad lies inside the scan-angle grid. A sector that misses a pad, a
+missing key, and a late file are stored as gaps. The same object key is
+stored once per watch. Brightness temperature is not interpolated. A new
+candidate also writes its map crop under outputs/crops/.
 
-This run replays the Flight 11 hour, then takes two live passes a minute
-apart. Each pass drops the cached directory listing before it lists. The
-second pass must not insert the keys the first pass already stored, and it
-must see files that appeared during the sleep.
+This run replays the Flight 11 hour and the Roman hour, then takes two live
+passes a minute apart. Each pass drops the cached directory listing before
+it lists. The second pass must not insert the keys the first pass already
+stored, and it must see files that appeared during the sleep.
 
 Run from the repository root:
 
@@ -37,7 +37,7 @@ from monitorear.store import (
     previous_covering,
     previous_samples,
     resolve_holes,
-    seen_keys,
+    seen_pairs,
     self_test_store,
 )
 
@@ -51,21 +51,26 @@ import s3fs
 
 ROOT = m1.ROOT
 BUCKET = m1.BUCKET
-WATCH = m3.WATCH[0]
+STARBASE = m3.WATCH[0]
+ARMED = [watch for watch in m3.WATCH if watch["armed"]]
 
 POLL_INTERVAL_S = 60
 LIVE_CYCLES = 2
 
 DB_PATH = ROOT / "data" / "m4" / "monitorear.sqlite"
 CACHE_DIR = ROOT / "data" / "m4" / "cache"
+# The Cape case studies already downloaded this hour here.
+CAPE_DIR = ROOT / "data" / "cape"
 REPORT_PATH = m3.OUT_DIR / "m4_poll.txt"
 FLIGHT11_PREFIX = f"{BUCKET}/ABI-L1b-RadM/2025/286/23/"
-
+# 2026-08-30 is day 242. Hour 11 is the Roman Space Telescope window.
+ROMAN_PREFIX = f"{BUCKET}/ABI-L1b-RadM/2026/242/11/"
+CAPE = next(watch for watch in ARMED if watch["name"] == "lc-39a")
 
 
 def locate(fs, key):
     name = key.split("/")[-1]
-    for folder in (CACHE_DIR, m2.LAUNCH_DIR, m2.CONTROL_DIR, m3.FIRE_DIR):
+    for folder in (CACHE_DIR, CAPE_DIR, m2.LAUNCH_DIR, m2.CONTROL_DIR, m3.FIRE_DIR):
         path = folder / name
         if path.exists() and path.stat().st_size > 0:
             return path
@@ -74,8 +79,8 @@ def locate(fs, key):
 
 
 
-def score_row(conn, fs, cache, source_key, meta, measured):
-    samples = previous_samples(conn, WATCH["name"], meta["start"])
+def score_row(conn, fs, cache, source_key, meta, measured, watch):
+    samples = previous_samples(conn, watch["name"], meta["start"])
     baseline, count, window = m3_baseline(samples)
     finite = np.isfinite(measured["max_bt"])
     if baseline is None or not finite:
@@ -84,7 +89,7 @@ def score_row(conn, fs, cache, source_key, meta, measured):
     else:
         score = float(measured["max_bt"] - baseline)
         scored = True
-    prev = previous_covering(conn, WATCH["name"], meta["start"])
+    prev = previous_covering(conn, watch["name"], meta["start"])
     if scored and score >= m3.THRESHOLD_K:
         if (
             prev is not None
@@ -126,6 +131,7 @@ def score_row(conn, fs, cache, source_key, meta, measured):
         scan_start=meta["start"],
         scan_end=meta["end"],
         sector=meta["sector"],
+        watch=watch["name"],
         max_bt=float(measured["max_bt"]) if finite else None,
         score=score,
         status=status,
@@ -159,9 +165,13 @@ def score_row(conn, fs, cache, source_key, meta, measured):
 
 
 def ingest_listing(fs, conn, cache, listed, label):
-    """Score listed (key, meta) pairs that are not already stored."""
-    known = seen_keys(conn)
-    fresh = [(key, meta) for key, meta in listed if key not in known]
+    """Score listed (key, meta) pairs that are not already stored for every armed watch."""
+    known = seen_pairs(conn)
+    fresh = [
+        (key, meta)
+        for key, meta in listed
+        if any((key, watch["name"]) not in known for watch in ARMED)
+    ]
     fresh.sort(key=lambda item: item[1]["start"])
     print(f"{label}: {len(listed)} listed, {len(listed) - len(fresh)} already stored, {len(fresh)} new")
     scored = 0
@@ -173,35 +183,43 @@ def ingest_listing(fs, conn, cache, listed, label):
     for sector, starts in by_sector.items():
         starts.sort()
         for prev, nxt in find_holes(starts):
-            note_hole(conn, sector, prev, nxt)
+            for watch in ARMED:
+                note_hole(conn, sector, prev, nxt, watch["name"])
     for key, meta in fresh:
         try:
             path = locate(fs, key)
-            measured = m3.read_watch(path, meta, WATCH["lat"], WATCH["lon"])
         except Exception as exc:
             print(f"  skip {key.split('/')[-1]}: {exc}")
             continue
-        if measured is None:
-            if insert_outside(conn, key, meta, "sector_not_covering"):
-                outside += 1
-            resolve_holes(conn, meta["sector"], meta["start"], key)
-            continue
-        measured["meta"] = meta
-        measured["source_key"] = key
-        inserted, status = score_row(conn, fs, cache, key, meta, measured)
-        resolve_holes(conn, meta["sector"], meta["start"], key)
-        if not inserted:
-            continue
-        scored += 1
-        if status in {"emit", "held_back"}:
-            candidates += 1
-            # The map reads this PNG. It does not open the NetCDF.
-            from monitorear import api as m5_api
-            m5_api.write_crop(path, key, measured["score_k"], status)
-        print(
-            f"  {m3.fmt_time(meta['start'])} {meta['sector']} "
-            f"{status} score={measured['score_k'] if measured['scored'] else '-'}"
-        )
+        for watch in ARMED:
+            if (key, watch["name"]) in known:
+                continue
+            try:
+                measured = m3.read_watch(path, meta, watch["lat"], watch["lon"])
+            except Exception as exc:
+                print(f"  skip {path.name} {watch['name']}: {exc}")
+                continue
+            if measured is None:
+                if insert_outside(conn, key, meta, "sector_not_covering", watch["name"]):
+                    outside += 1
+                resolve_holes(conn, meta["sector"], meta["start"], key, watch["name"])
+                continue
+            measured["meta"] = meta
+            measured["source_key"] = key
+            inserted, status = score_row(conn, fs, cache, key, meta, measured, watch)
+            resolve_holes(conn, meta["sector"], meta["start"], key, watch["name"])
+            if not inserted:
+                continue
+            scored += 1
+            if status in {"emit", "held_back"}:
+                candidates += 1
+                # The map reads this PNG. It does not open the NetCDF.
+                from monitorear import api as m5_api
+                m5_api.write_crop(path, key, measured["score_k"], status, watch["name"])
+            print(
+                f"  {watch['name']} {m3.fmt_time(meta['start'])} {meta['sector']} "
+                f"{status} score={measured['score_k'] if measured['scored'] else '-'}"
+            )
     conn.commit()
     return {
         "listed": len(listed),
@@ -248,7 +266,7 @@ def replay_flight11(fs, conn, cache):
         WHERE watch = ? AND status IN ('emit', 'held_back') AND scan_start LIKE '2025-10-13%'
         ORDER BY scan_start
         """,
-        (WATCH["name"],),
+        (STARBASE["name"],),
     ).fetchall()
     got = [(row["scan_start"], round(row["score_k"], 2), row["status"]) for row in rows]
     expected = [
@@ -260,11 +278,49 @@ def replay_flight11(fs, conn, cache):
     outside = conn.execute(
         """
         SELECT COUNT(*) AS n FROM scans
-        WHERE gap_reason = 'sector_not_covering' AND scan_start LIKE '2025-10-13 23:%'
-        """
+        WHERE watch = ? AND gap_reason = 'sector_not_covering' AND scan_start LIKE '2025-10-13 23:%'
+        """,
+        (STARBASE["name"],),
     ).fetchone()["n"]
     print(f"acceptance: Flight 11 emits the two known scans, {outside} files miss the pad")
     return stats, outside
+
+
+def replay_roman(fs, conn, cache):
+    """Store the Roman hour for each armed watch. The case-study script does not."""
+    hour = datetime(2026, 8, 30, 11, tzinfo=timezone.utc)
+    prefix, listed = list_hour(fs, hour)
+    if listed is None:
+        raise SystemExit(f"could not list {prefix}")
+    if prefix != ROMAN_PREFIX:
+        raise SystemExit(f"Roman prefix is {prefix}, expected {ROMAN_PREFIX}")
+    stats = ingest_listing(fs, conn, cache, listed, "roman replay")
+    rows = conn.execute(
+        """
+        SELECT scan_start, score_k, max_bt_k, distance_km, status FROM scans
+        WHERE watch = ? AND status IN ('emit', 'held_back') AND scan_start LIKE '2026-08-30%'
+        ORDER BY scan_start
+        """,
+        (CAPE["name"],),
+    ).fetchall()
+    got = [
+        (
+            row["scan_start"],
+            round(row["score_k"], 2),
+            round(row["max_bt_k"], 2),
+            round(row["distance_km"], 2),
+            row["status"],
+        )
+        for row in rows
+    ]
+    expected = [
+        ("2026-08-30 11:26:26.1", 22.13, 320.84, 0.85, "emit"),
+        ("2026-08-30 11:27:26.1", 32.43, 331.15, 15.46, "emit"),
+    ]
+    if got != expected:
+        raise SystemExit(f"Roman poller acceptance failed: {got}")
+    print("acceptance: Roman emits the two known LC-39A scans")
+    return stats
 
 
 def poll_once(fs, conn, cache, when):
@@ -281,18 +337,29 @@ def poll_once(fs, conn, cache, when):
         listed.extend(hour_listed)
         if not hour_listed:
             hour_start = (when + shift).astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0)
-            note_hole(conn, "", hour_start, hour_start + timedelta(hours=1))
+            for watch in ARMED:
+                note_hole(conn, "", hour_start, hour_start + timedelta(hours=1), watch["name"])
     stats = ingest_listing(fs, conn, cache, listed, f"live {started}")
     newest = max((meta["start"] for _key, meta in listed), default=None)
     lag = None if newest is None else (when - newest).total_seconds()
-    note_lag(conn, newest, -1 if lag is None else lag)
+    for watch in ARMED:
+        note_lag(conn, newest, -1 if lag is None else lag, watch["name"])
     covering = conn.execute(
         """
         SELECT MAX(scan_start) AS start_at FROM scans
         WHERE watch = ? AND covered = 1 AND scan_start >= ?
         """,
-        (WATCH["name"], fmt_stamp(when - timedelta(hours=2))),
+        (STARBASE["name"], fmt_stamp(when - timedelta(hours=2))),
     ).fetchone()["start_at"]
+    coverage_by_watch = {}
+    for watch in ARMED:
+        coverage_by_watch[watch["name"]] = conn.execute(
+            """
+            SELECT MAX(scan_start) AS start_at FROM scans
+            WHERE watch = ? AND covered = 1 AND scan_start >= ?
+            """,
+            (watch["name"], fmt_stamp(when - timedelta(hours=2))),
+        ).fetchone()["start_at"]
     coverage_age = None
     if covering:
         coverage_age = (when - parse_stamp(covering)).total_seconds()
@@ -326,13 +393,14 @@ def poll_once(fs, conn, cache, when):
     stats["lag_seconds"] = lag
     stats["newest_covering_start"] = covering
     stats["coverage_age_seconds"] = coverage_age
+    stats["coverage_by_watch"] = coverage_by_watch
     return stats
 
 
-def write_report(conn, replay_stats, replay_outside, cycles):
+def write_report(conn, replay_stats, replay_outside, roman_stats, cycles):
     lines = []
     add = lines.append
-    add("Milestone 4 — poller, Starbase Pad 1, GOES-19 ABI band 7")
+    add("Milestone 4 — poller, Starbase Pad 1 and LC-39A, GOES-19 ABI band 7")
     add("")
     add("What this run did")
     add("  The score, the 20 K threshold, the 20 km neighbourhood, the five-scan")
@@ -341,7 +409,7 @@ def write_report(conn, replay_stats, replay_outside, cycles):
     add(f"  Database: {DB_PATH.relative_to(ROOT)}")
     add("  A scan older than 30 min does not enter the baseline, so the Flight 11")
     add("  rows do not become the background for a later day.")
-    add("  The same source key is inserted once. A later pass leaves the row as it was.")
+    add("  The same source key is inserted once for each watch. A later pass leaves that row as it was.")
     add("")
     add("Flight 11 hour, replayed through the poller")
     add(
@@ -371,6 +439,27 @@ def write_report(conn, replay_stats, replay_outside, cycles):
     ).fetchall()
     add(f"  missing-file gaps inside that hour: {len(holes)}")
     add("")
+    add("Roman hour, replayed through the poller")
+    add(
+        f"  listed {roman_stats['listed']}, newly scored {roman_stats['newly_scored']},"
+        f" sector missed a pad {roman_stats['newly_outside']}"
+    )
+    add("  LC-39A candidates:")
+    for row in conn.execute(
+        """
+        SELECT scan_start, score_k, status, distance_km, max_bt_k, source_key
+        FROM scans
+        WHERE watch = ? AND status IN ('emit', 'held_back') AND scan_start LIKE '2026-08-30%'
+        ORDER BY scan_start
+        """,
+        (CAPE["name"],),
+    ):
+        add(
+            f"    {row['scan_start']}  {row['status']}  score {row['score_k']:.2f} K"
+            f"  max {row['max_bt_k']:.2f} K  {row['distance_km']:.2f} km"
+        )
+        add(f"      {row['source_key']}")
+    add("")
     add("Live passes")
     for cycle in cycles:
         lag = cycle["lag_seconds"]
@@ -386,15 +475,19 @@ def write_report(conn, replay_stats, replay_outside, cycles):
         )
         add(f"    newest listed scan start: {cycle['newest_scan_start']}")
         add(f"    age of that scan at the poll clock: {lag_s}")
-        add(f"    newest scan that contained the pad: {cycle['newest_covering_start']}")
-        add(f"    age of pad coverage: {age_s}")
+        add(f"    newest Pad 1 scan in the stored window: {cycle['newest_covering_start']}")
+        add(f"    age of that Pad 1 coverage: {age_s}")
+        for name, start_at in cycle.get("coverage_by_watch", {}).items():
+            add(f"    newest covering scan for {name}: {start_at}")
         if cycle["list_failures"]:
             add(f"    list failures: {', '.join(cycle['list_failures'])}")
     add("")
     live_candidates = conn.execute(
         """
         SELECT scan_start, status, score_k, source_key FROM scans
-        WHERE status IN ('emit', 'held_back') AND scan_start NOT LIKE '2025-10-13%'
+        WHERE status IN ('emit', 'held_back')
+          AND scan_start NOT LIKE '2025-10-13%'
+          AND scan_start NOT LIKE '2026-08-30%'
         ORDER BY scan_start
         """
     ).fetchall()
@@ -444,6 +537,7 @@ def main():
     conn = connect(DB_PATH)
     cache = {}
     replay_stats, replay_outside = replay_flight11(fs, conn, cache)
+    roman_stats = replay_roman(fs, conn, cache)
     cycles = []
     for index in range(LIVE_CYCLES):
         if index:
@@ -451,7 +545,7 @@ def main():
             time.sleep(POLL_INTERVAL_S)
         when = datetime.now(timezone.utc)
         cycles.append(poll_once(fs, conn, cache, when))
-    text = write_report(conn, replay_stats, replay_outside, cycles)
+    text = write_report(conn, replay_stats, replay_outside, roman_stats, cycles)
     print(text)
     conn.close()
 

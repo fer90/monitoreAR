@@ -5,7 +5,7 @@
 - `outputs/m3_score.txt` — every scored scan, and the candidates in full
 - `outputs/m3_candidates.jsonl` — one JSON object per candidate, including a candidate that was held back
 
-The only armed site is Starbase Pad 1, 25.9962°N, 97.1544°W. The script does not know the liftoff time. Re-run from the repository root:
+This script scores Starbase Pad 1, 25.9962°N, 97.1544°W. The poller also watches LC-39A. The script does not know the liftoff time. Re-run from the repository root:
 
 ```bash
 .venv/bin/python scripts/m3_score.py
@@ -74,4 +74,4 @@ The pixel is 342.79 K on the first scan. By the time three previous scans exist,
 
 ## What this run does not settle
 
-The 20 K and 20 km numbers come from one clear launch and one clear evening twelve days later. Clouds were in neither sample. A fire that ignites while the site is watched can pass for two scans before the persistence count holds the third. A fire that flares by more than 20 K above its own recent median would also pass; this fire's largest flare was 12.36 K. The coast mask can hide a plume that stays on the pad. A minute with no mesoscale sector on the pad is a coverage gap, and the score does not fall back to CONUS. No second watch site is armed.
+The 20 K and 20 km numbers come from one clear launch and one clear evening twelve days later. Clouds were in neither sample. A fire that ignites while the site is watched can pass for two scans before the persistence count holds the third. A fire that flares by more than 20 K above its own recent median would also pass; this fire's largest flare was 12.36 K. The coast mask can hide a plume that stays on the pad. A minute with no mesoscale sector on the pad is a coverage gap, and the score does not fall back to CONUS. The poller watches Starbase Pad 1 and LC-39A. SLC-40 is not a watch point.
