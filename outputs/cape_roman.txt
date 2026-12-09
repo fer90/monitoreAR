@@ -1,0 +1,87 @@
+LC-39A case study — Roman Space Telescope, Falcon Heavy, GOES-19 ABI band 7
+
+Liftoff reference: 2026-08-30T11:26:00+00:00  (quoted; not an input to the score)
+NASA and SpaceX give 7:26 a.m. EDT on 30 August 2026. Space Launch Now records 11:26:04 UTC. This report uses 11:26:00 UTC.
+Pad: 28.6082 N, 80.6043 W  (Launch Library 2 pad 87, rounded to 0.0001°)
+Window: 2026-08-30 11:00:00.0 to 2026-08-30 11:59:59.0
+Threshold: 20 K, the Flight 11 constant. This run does not refit it.
+Listed 120 mesoscale band-7 files. 45 contain the pad. 75 do not.
+
+View from the first covering file
+  file: OR_ABI-L1b-RadM1-M6C07_G19_s20262421115261_e20262421115330_c20262421115357.nc
+  platform_ID: G19
+  fixed-grid origin: -75.0°
+  sector centre: 28.6 N, 80.7 W, 9 km from the pad
+  nearest pixel: 28.612 N, 80.612 W
+  distance from the pad to that pixel centre: 0.85 km
+  pixel spacing: 2.07 km east–west, 2.47 km north–south
+  satellite zenith: 33.8°
+  parallax: 6.7 km on the ground for each 10 km of altitude, bearing 350° from the subsatellite point
+  solar zenith at the quoted liftoff: 85.0°
+  Band 7 still contains reflected sunlight.
+  The hot pixel is left on the ellipsoid. This run does not correct parallax.
+
+Where the files that missed the pad were aimed, closest to the quoted liftoff
+  sector M1: 15 files, centre near 38.9 N, 105.8 W, 2580 km from LC-39A, file at 2026-08-30 11:14:26.1
+  sector M2: 60 files, centre near 16.9 N, 117.9 W, 4025 km from LC-39A, file at 2026-08-30 11:25:56.1
+
+Covering scans
+  scan start            near K   max20 K   dist km   score K   status
+  2026-08-30 11:15:26.1   296.07   298.72    16.91       -   unscored
+  2026-08-30 11:16:26.1   296.12   298.76    16.91       -   unscored
+  2026-08-30 11:17:26.1   296.17   298.72    16.91       -   unscored
+  2026-08-30 11:18:26.1   296.26   298.72    16.91     0.00   below
+  2026-08-30 11:19:26.1   296.21   298.67    16.91    -0.04   below
+  2026-08-30 11:20:29.0   296.26   298.67    16.91    -0.04   below
+  2026-08-30 11:21:26.1   296.21   298.72    16.91     0.00   below
+  2026-08-30 11:22:26.1   296.26   298.76    16.91     0.04   below
+  2026-08-30 11:23:26.1   296.35   298.63    16.91    -0.09   below
+  2026-08-30 11:24:26.1   296.26   298.72    16.91     0.04   below
+  2026-08-30 11:25:26.1   296.35   298.72    16.91     0.00   below
+  2026-08-30 11:26:26.1   320.84   320.84     0.85    22.13   emit
+  2026-08-30 11:27:26.1   296.49   331.15    15.46    32.43   emit
+  2026-08-30 11:28:26.1   296.54   298.76    16.91     0.04   below
+  2026-08-30 11:29:26.1   296.54   298.76    16.91     0.00   below
+  2026-08-30 11:30:29.0   296.40   298.84    16.91     0.09   below
+  2026-08-30 11:31:26.1   296.58   298.89    16.91     0.04   below
+  2026-08-30 11:32:26.1   296.77   298.80    16.91    -0.04   below
+  2026-08-30 11:33:26.1   296.72   298.97    16.91     0.17   below
+  2026-08-30 11:34:26.1   296.77   298.84    16.91     0.00   below
+  2026-08-30 11:35:26.1   296.77   298.89    16.91     0.04   below
+  2026-08-30 11:36:26.1   296.81   298.89    16.91     0.00   below
+  2026-08-30 11:37:26.1   296.77   298.93    16.91     0.04   below
+  2026-08-30 11:38:26.1   296.77   298.89    16.91     0.00   below
+  2026-08-30 11:39:26.1   296.77   298.89    16.91     0.00   below
+  2026-08-30 11:40:29.0   296.91   298.89    16.91     0.00   below
+  2026-08-30 11:41:26.1   296.77   298.89    16.91     0.00   below
+  2026-08-30 11:42:26.1   296.91   298.97    16.91     0.08   below
+  2026-08-30 11:43:26.1   296.86   298.89    16.91     0.00   below
+  2026-08-30 11:44:26.1   296.91   298.93    14.48     0.04   below
+  2026-08-30 11:45:26.1   296.95   298.97    14.48     0.08   below
+  2026-08-30 11:46:26.1   297.04   298.93    16.91     0.00   below
+  2026-08-30 11:47:26.1   297.04   298.93    14.48     0.00   below
+  2026-08-30 11:48:26.1   297.00   298.89    16.91    -0.04   below
+  2026-08-30 11:49:26.1   297.00   298.89    16.91    -0.04   below
+  2026-08-30 11:50:29.0   296.95   298.93    16.91     0.00   below
+  2026-08-30 11:51:26.1   296.91   298.89    16.91    -0.04   below
+  2026-08-30 11:52:26.1   297.00   298.89    16.91     0.00   below
+  2026-08-30 11:53:26.1   297.18   298.97    16.91     0.08   below
+  2026-08-30 11:54:26.1   297.04   298.93    16.91     0.04   below
+  2026-08-30 11:55:26.1   297.04   298.97    16.91     0.04   below
+  2026-08-30 11:56:26.1   297.09   298.93    14.48     0.00   below
+  2026-08-30 11:57:26.1   297.09   298.93    14.48     0.00   below
+  2026-08-30 11:58:26.1   297.00   298.93    16.91     0.00   below
+  2026-08-30 11:59:26.1   297.00   298.93    16.91     0.00   below
+
+Emitted: 2. Held back: 0.
+  emit 2026-08-30 11:26:26.1  score 22.13 K  max 320.84 K  0.85 km  28.612 N, 80.612 W
+    fire file: OR_ABI-L2-FDCM1-M6_G19_s20262421126261_e20262421126319_c20262421126380.nc  nearest mask 12 cloud_contaminated_fire_pixel
+    codes 10–15 within 20 km of the hot pixel: 1. Those are logged and do not hold the candidate.
+  emit 2026-08-30 11:27:26.1  score 32.43 K  max 331.15 K  15.46 km  28.745 N, 80.578 W
+    fire file: OR_ABI-L2-FDCM1-M6_G19_s20262421127261_e20262421127319_c20262421127379.nc  nearest mask 150 invalid_ecosystem_UMD_land_cover_type_sea_water_or_MODIS_land_mask_types_or_framework_desert_mask_type_bright_desert
+
+Falcon Heavy side boosters were due back at Cape Canaveral about 7 min 40 s after liftoff.
+A hot pixel on that later scan can be a landing. The distance column is the check.
+SLC-40 is not a second watch point. It sits inside this 20 km window,
+so arming both pads would score one plume twice.
+A miss here is a result about this vehicle and this rule. The 20 K cut stays the Flight 11 constant.
